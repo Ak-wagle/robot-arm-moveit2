@@ -379,3 +379,306 @@ At this stage, the six-axis manipulator is capable of motion planning, trajector
 - [MoveIt Quickstart in RViz](https://moveit.picknik.ai/main/doc/tutorials/quickstart_in_rviz/quickstart_in_rviz_tutorial.html)
 - [MoveIt Controller Configuration](https://moveit.picknik.ai/main/doc/examples/controller_configuration/controller_configuration_tutorial.html)
 - [MoveIt Time Parameterization](https://moveit.picknik.ai/main/doc/examples/time_parameterization/time_parameterization_tutorial.html)
+
+
+## 6. Integrate a gripper with the manipulator
+
+After successfully configuring and testing the six-axis manipulator with MoveIt 2, the next step is to integrate a gripper as the end effector and configure it for independent motion planning and control.
+
+### Create the gripper Xacro file
+
+Create a new file named `gripper.xacro` inside the `urdf/` directory of the `my_robot_description` package.
+
+The file contains the robot description of the gripper, including:
+
+- Gripper base link.
+- Left and right finger links.
+- Joint definitions and limits.
+- Visual, collision and inertial properties.
+
+### Visualize the gripper independently
+
+During development, the gripper can be visualized independently using the `urdf_tutorial` package.
+
+```bash
+ros2 launch urdf_tutorial display.launch.py \
+  model:="$HOME/ros2_ws/src/my_robot_description/urdf/gripper.xacro"
+```
+
+Use the Joint State Publisher GUI to verify the movement of the gripper fingers, their joint limits and their opening and closing directions.
+
+When visualizing the gripper independently, ensure that the root `<robot>` element contains a valid robot name and that the file is self-contained.
+
+### Integrate the gripper with the arm
+
+Include `gripper.xacro` in the main `my_robot.urdf.xacro` file.
+
+```xml
+<xacro:include filename="gripper.xacro"/>
+```
+
+Define the joint connecting the arm's `tool_link` to the `gripper_base_link` in the main Xacro file.
+
+```xml
+<joint name="gripper_base_joint" type="fixed">
+    <parent link="tool_link"/>
+    <child link="gripper_base_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+</joint>
+```
+
+Adjust the joint origin according to the required mounting position and orientation of the gripper.
+
+The robot name should be defined in the main `my_robot.urdf.xacro` file. Included Xacro files can retain their `<robot>` wrapper and Xacro namespace declaration without defining a separate robot name.
+
+The updated URDF directory structure is:
+
+```text
+my_robot_description/
+└── urdf/
+    ├── my_robot.urdf.xacro
+    ├── common_props.xacro
+    ├── arm.xacro
+    └── gripper.xacro
+```
+
+Build, source and launch the robot description to verify the complete assembly.
+
+```bash
+cd ~/ros2_ws
+colcon build --symlink-install
+source install/setup.bash
+ros2 launch my_robot_description display.launch.xml
+```
+
+### Update the MoveIt configuration using the Setup Assistant
+
+Since the robot description has been modified, the existing MoveIt configuration package must be updated to include the gripper.
+
+Source the workspace and launch the MoveIt Setup Assistant.
+
+```bash
+cd ~/ros2_ws
+source install/setup.bash
+ros2 launch moveit_setup_assistant setup_assistant.launch.py
+```
+
+On the Start Screen, select **Edit Existing MoveIt Configuration Package** and load the existing package:
+
+```text
+~/ros2_ws/src/my_robot_moveit_config
+```
+
+### Self-Collisions — Regenerate the collision matrix
+
+Navigate to the **Self-Collisions** section and click **Generate Collision Matrix**.
+
+Regenerating the collision matrix ensures that the newly added gripper links are considered when determining which link pairs require collision checking.
+
+Review the updated collision matrix before proceeding.
+
+### Virtual Joints
+
+No modifications are required in this section.
+
+Retain the virtual joint created earlier:
+
+| Parameter | Value |
+| --- | --- |
+| Joint Name | `virtual_joint` |
+| Parent Frame | `world` |
+| Child Link | `base_link` |
+| Joint Type | `fixed` |
+
+### Planning Groups — Add the gripper group
+
+Navigate to **Planning Groups** and click **Add Group**.
+
+Configure the new planning group as follows:
+
+| Parameter | Value |
+| --- | --- |
+| Group Name | `gripper` |
+| Kinematics Solver | None |
+
+Select **Add Joints** and add the following joints:
+
+- `gripper_base_joint`
+- `gripper_left_finger_joint`
+- `gripper_right_finger_joint`
+
+Save the planning group.
+
+Since the gripper is controlled directly through its finger joint positions, a separate inverse kinematics solver is not required.
+
+The `gripper_base_joint` is a fixed joint and does not require a command or state interface.
+
+The robot now contains two planning groups:
+
+| Planning Group | Purpose |
+| --- | --- |
+| `arm` | Motion planning for the six-axis manipulator. |
+| `gripper` | Opening and closing the gripper fingers. |
+
+### Robot Poses — Define gripper configurations
+
+Navigate to the **Robot Poses** section and create three predefined poses for the gripper.
+
+| Pose Name | Planning Group | Description |
+| --- | --- | --- |
+| `gripper_open` | `gripper` | Fully opened gripper. |
+| `gripper_closed` | `gripper` | Fully closed gripper. |
+| `gripper_half_closed` | `gripper` | Intermediate gripper position. |
+
+For each pose:
+
+1. Click **Add Pose**.
+2. Enter the pose name.
+3. Select `gripper` as the planning group.
+4. Adjust the finger joint positions to achieve the desired configuration.
+5. Save the pose.
+
+These named configurations can later be selected directly in RViz or accessed programmatically through MoveIt.
+
+### End Effectors — Configure the gripper
+
+Navigate to the **End Effectors** section and click **Add End Effector**.
+
+Configure the following parameters:
+
+| Parameter | Value |
+| --- | --- |
+| End Effector Name | `gripper` |
+| End Effector Group | `gripper` |
+| Parent Link | `tool_link` |
+| Parent Group | `arm` |
+
+Save the end effector configuration.
+
+This establishes the semantic relationship between the manipulator and the gripper, allowing MoveIt to identify the gripper as the end effector of the arm.
+
+### Passive Joints
+
+No passive joints are configured for the current robot model.
+
+Leave this section unchanged.
+
+### ROS 2 Control URDF Modifications
+
+Navigate to the **ros2_control URDF Modifications** section.
+
+Select the following interfaces:
+
+| Interface Type | Interface |
+| --- | --- |
+| Command Interface | `position` |
+| State Interface | `position` |
+
+Click **Add Interfaces** to update the ROS 2 Control configuration for the actuated joints.
+
+The command interface allows position commands to be sent to the joints, while the state interface provides their current positions.
+
+### Setup ROS 2 Controllers
+
+Navigate to the **ROS 2 Controllers** section and click **Auto Add** to generate the controller configuration for the updated planning groups.
+
+Verify that the following controllers are available:
+
+- `arm_controller`
+- `gripper_controller`
+
+Ensure that the gripper controller contains the actuated finger joints and does not attempt to control the fixed gripper base joint.
+
+### Setup MoveIt Controllers
+
+Navigate to the **MoveIt Controllers** section and click **Auto Add**.
+
+This configures the controller interfaces through which MoveIt sends commands for trajectory execution.
+
+A message indicating that no planning group has been configured may appear during the Auto Add operation. Dismiss the message and verify that both the arm and gripper controllers have been generated correctly before proceeding.
+
+If either controller is missing, configure it manually using the corresponding planning group.
+
+### Perception, Launch Files and Author Information
+
+No additional modifications are required in the following sections:
+
+- Perception
+- Launch Files
+- Author Information
+
+Retain the existing configurations.
+
+### Generate the updated configuration package
+
+Navigate to the **Configuration Files** section.
+
+1. Review the files selected for generation.
+2. Click **Generate Package**.
+3. Accept the confirmation prompts to overwrite the existing configuration files.
+4. Close the MoveIt Setup Assistant once the package has been generated successfully.
+
+Since regenerating the package may overwrite previously modified files, verify the following configurations again:
+
+- `joint_limits.yaml` — ensure numerical joint velocity and acceleration limits are represented as floating-point values.
+- `moveit_controllers.yaml` — verify the action namespaces, controller types, default settings and associated joints.
+- `ros2_controllers.yaml` — verify the arm and gripper controller configurations.
+
+Refer to Section 5 for the previously applied configuration corrections.
+
+### Build, source and launch the updated manipulator
+
+```bash
+cd ~/ros2_ws
+colcon build --symlink-install
+source install/setup.bash
+ros2 launch my_robot_moveit_config demo.launch.py
+```
+
+The manipulator, along with the integrated gripper, should now be visible in RViz.
+
+### Test the arm and gripper independently
+
+Under the **Planning** tab of the MotionPlanning panel in RViz:
+
+#### Test the arm
+
+1. Select `arm` as the planning group.
+2. Select the current robot state as the start state.
+3. Select a predefined goal pose or adjust the goal using the interactive markers.
+4. Click **Plan & Execute**.
+
+#### Test the gripper
+
+1. Change the planning group to `gripper`.
+2. Select the current state as the start state.
+3. Select one of the predefined goal states:
+   - `gripper_open`
+   - `gripper_closed`
+   - `gripper_half_closed`
+4. Click **Plan & Execute**.
+5. Observe the corresponding movement of the gripper fingers.
+
+Repeat the process with different arm configurations and gripper poses.
+
+At this stage, the six-axis manipulator and its gripper can be controlled independently through their respective MoveIt planning groups using mock hardware.
+
+
+### Visualize the TF tree
+
+While the manipulator is running, open a new terminal, source the workspace and execute:
+
+```bash
+source ~/ros2_ws/install/setup.bash
+ros2 run tf2_tools view_frames
+```
+
+This generates a PDF containing the TF tree of the complete robot, illustrating the hierarchical relationship between the arm links, gripper links and their respective coordinate frames.
+
+Verify that the gripper frames are correctly connected to the `tool_link` and that the complete TF tree is connected to the `world` frame.
+
+The generated TF tree is available in the `resources/` directory of the `my_robot_description` package for reference.
+
+### Reference
+
+- [MoveIt Setup Assistant](https://moveit.picknik.ai/main/doc/examples/setup_assistant/setup_assistant_tutorial.html)
