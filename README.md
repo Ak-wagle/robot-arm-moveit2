@@ -682,3 +682,147 @@ The generated TF tree is available in the `resources/` directory of the `my_robo
 ### Reference
 
 - [MoveIt Setup Assistant](https://moveit.picknik.ai/main/doc/examples/setup_assistant/setup_assistant_tutorial.html)
+
+## 7. Create the bringup package and launch the arm
+
+The `my_robot_bringup` package starts the robot description, ROS 2 controllers, MoveIt and RViz. First, start each component from a separate terminal to see how they connect. Then combine them in `robot.launch.xml`.
+
+### Create the bringup package
+
+From the workspace `src/` directory, create the package and its two subdirectories. The default build type is `ament_cmake`.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+cd ~/ros2_ws/src
+ros2 pkg create my_robot_bringup
+mkdir -p my_robot_bringup/config my_robot_bringup/launch
+```
+
+Copy the generated ROS 2 controller configuration into the bringup package:
+
+```bash
+cp my_robot_moveit_config/config/ros2_controllers.yaml \
+   my_robot_bringup/config/ros2_controllers.yaml
+```
+
+Add this installation rule to `my_robot_bringup/CMakeLists.txt`, before `ament_package()`:
+
+```cmake
+install(
+  DIRECTORY config launch
+  DESTINATION share/${PROJECT_NAME}
+)
+```
+
+Leave `launch/` empty until the manual bringup has been tested. In `package.xml`, declare `controller_manager`, `robot_state_publisher`, `xacro`, `rviz2`, `my_robot_description` and `my_robot_moveit_config` as `<exec_depend>` entries.
+
+### Move the ros2_control description into the robot model
+
+From `~/ros2_ws/src`, copy the generated ros2_control Xacro into the description package:
+
+```bash
+cp my_robot_moveit_config/config/my_robot.ros2_control.xacro \
+   my_robot_description/urdf/my_robot.ros2_control.xacro
+```
+
+In the copied file:
+
+1. Remove the opening `<xacro:macro ...>` tag and its matching `</xacro:macro>` tag. Keep the `<robot>` wrapper, Xacro namespace and `<ros2_control>` block.
+2. Set the `<ros2_control>` element's `name` attribute to `arm`. This names the hardware component. `arm_controller` remains the controller name in the YAML.
+3. Set each joint's initial position to `0.0` for the mock-hardware demo. If the generated file uses expressions such as `${initial_positions['joint1']}`, replace the expressions in the `initial_value` parameters with `0.0`. Remove the old `xacro.load_yaml(...)` property if it is now unused.
+
+Include the copied file inside the main `<robot>` element in `my_robot.urdf.xacro`:
+
+```xml
+<xacro:include filename="my_robot.ros2_control.xacro"/>
+```
+
+The main robot description now expands to include the ros2_control hardware and joint interfaces. If the generated MoveIt configuration uses a wrapper Xacro that also instantiates the old ros2_control macro, remove that duplicate include and invocation from the wrapper so the expanded robot description contains the control block only once.
+
+### Start the components manually
+
+Build the workspace before opening the four terminals:
+
+```bash
+cd ~/ros2_ws
+colcon build --symlink-install
+```
+
+Run the following in **each** new terminal. Use the Cyclone DDS export if you followed the middleware setup in Section 1.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/ros2_ws/install/setup.bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+```
+
+#### Terminal 1 — Robot state publisher
+
+Expand the main Xacro and pass the resulting URDF as the `robot_description` parameter:
+
+```bash
+ros2 run robot_state_publisher robot_state_publisher --ros-args \
+  -p robot_description:="$(xacro "$HOME/ros2_ws/src/my_robot_description/urdf/my_robot.urdf.xacro")"
+```
+
+The node publishes the robot description and uses joint states to publish the robot's link transforms.
+
+#### Terminal 2 — Controller manager
+
+Start `ros2_control_node` with the copied controller YAML:
+
+```bash
+ros2 run controller_manager ros2_control_node --ros-args \
+  --params-file ~/ros2_ws/src/my_robot_bringup/config/ros2_controllers.yaml
+```
+
+#### Terminal 3 — Controllers and MoveIt
+
+Start the joint state broadcaster, then the arm and gripper controllers. Wait for each spawner to finish before running the next command. On Jazzy, pass the YAML to the spawners so each controller receives its own parameters.
+
+```bash
+
+ros2 run controller_manager spawner joint_state_broadcaster 
+ros2 run controller_manager spawner arm_controller
+ros2 run controller_manager spawner gripper_controller
+
+ros2 control list_controllers
+```
+
+Confirm that all three controllers are `active`, then launch MoveIt in the same terminal:
+
+```bash
+ros2 launch my_robot_moveit_config move_group.launch.py
+```
+
+#### Terminal 4 — RViz
+
+Open RViz with the existing description-package configuration:
+
+```bash
+ros2 run rviz2 rviz2 \
+  -d ~/ros2_ws/src/my_robot_description/rviz/urdf_config.rviz
+```
+
+If the MotionPlanning panel is missing, go to **Displays → Add → MoveIt → MotionPlanning**. In the MotionPlanning panel, select **OMPL** as the planning pipeline and `arm` as the planning group. Use the current state as the start state, select a saved goal such as `pose1` or `pose2`, and click **Plan & Execute**.
+
+Once the display is set up, use **File → Save Config As** to save it to:
+
+```text
+~/ros2_ws/src/my_robot_bringup/config/my_robot_moveit.rviz
+```
+
+### Combine everything in one XML launch file
+
+Create `my_robot_bringup/launch/robot.launch.xml`
+
+Stop the manually started processes, then build and launch the complete bringup:
+
+```bash
+cd ~/ros2_ws
+colcon build --symlink-install
+source install/setup.bash
+ros2 launch my_robot_bringup robot.launch.xml
+```
+
+Before executing a motion, confirm the three controllers are `active` with `ros2 control list_controllers`. Repeat the arm pose test in RViz, then switch to the `gripper` group and test one of its named poses.
