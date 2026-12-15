@@ -826,3 +826,90 @@ ros2 launch my_robot_bringup robot.launch.xml
 ```
 
 Before executing a motion, confirm the three controllers are `active` with `ros2 control list_controllers`. Repeat the arm pose test in RViz, then switch to the `gripper` group and test one of its named poses.
+
+## 8. Move the arm using the MoveIt 2 C++ API
+
+![ROS 2 application architecture highlighting the Commander node and its connection to MoveIt 2](my_robot_description/resources/ROS2%20Application%20with%20Moveit.webp)
+
+The red box highlights the application side of the system. In this section, we focus on the **Commander** block by creating a C++ node that uses `MoveGroupInterface` to send planning and execution requests to MoveIt 2.
+
+### Create the commander package
+
+From the workspace `src/` directory, create an `ament_cmake` package with `rclcpp` as a dependency:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+cd ~/ros2_ws/src
+ros2 pkg create my_robot_commander_cpp \
+  --build-type ament_cmake \
+  --dependencies rclcpp
+```
+
+Add the exercise source file at `my_robot_commander_cpp/src/test_moveit.cpp`. It creates a ROS 2 node named `test_moveit` and spins it in a background thread so it can process callbacks while the main thread plans and executes motions. `MoveGroupInterface` connects the node to MoveIt for the `arm` planning group.
+
+### Configure the build
+
+In `my_robot_commander_cpp/CMakeLists.txt`, keep the existing `find_package(ament_cmake REQUIRED)` and add the following before `ament_package()`. Keep a single `find_package(rclcpp REQUIRED)` entry if it was already generated.
+
+```cmake
+find_package(rclcpp REQUIRED)
+find_package(moveit_ros_planning_interface REQUIRED)
+
+add_executable(test_moveit src/test_moveit.cpp)
+ament_target_dependencies(test_moveit
+  rclcpp
+  moveit_ros_planning_interface
+)
+
+install(TARGETS test_moveit
+  DESTINATION lib/${PROJECT_NAME}
+)
+```
+
+In `package.xml`, keep the existing `rclcpp` dependency and add:
+
+```xml
+<depend>moveit_ros_planning_interface</depend>
+```
+
+### First test — Move to `pose_1`
+
+For the first version, use `setStartStateToCurrentState()` to plan from the arm's current joint positions and `setNamedTarget("pose_1")` to select the goal. `pose_1` must match a saved state for the `arm` group in the MoveIt configuration. The program calls `plan()` first and sends the plan to `execute()` if planning succeeds.
+
+Build the workspace and start the bringup from one terminal:
+
+```bash
+cd ~/ros2_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+source install/setup.bash
+ros2 launch my_robot_bringup robot.launch.xml
+```
+
+Once MoveIt and the controllers are running, open a second terminal and run the commander:
+
+```bash
+source ~/ros2_ws/install/setup.bash
+ros2 run my_robot_commander_cpp test_moveit
+```
+
+In RViz, the arm should move to `pose_1` and stay there after the program exits.
+
+### Second test — Move to `pose_1` and return `home`
+
+Extend `test_moveit.cpp` with a second motion. After the first execution call returns, set the start state to the current state again, select `home` as the named target, and compute a new plan. Execute the second plan if planning succeeds.
+
+Keep the bringup running. In the commander terminal, rebuild the C++ package and run the updated executable:
+
+```bash
+cd ~/ros2_ws
+colcon build --symlink-install --packages-select my_robot_commander_cpp
+source install/setup.bash
+ros2 run my_robot_commander_cpp test_moveit
+```
+
+With both motions successful, RViz shows the arm moving from its current position to `pose_1` and then to `home`.
+
+> The exercise checks the result of each `plan()` call. As written, it attempts the `home` motion even if the first plan or execution fails.
+
+[MoveIt Move Group C++ Interface tutorial](https://moveit.picknik.ai/main/doc/examples/move_group_interface/move_group_interface_tutorial.html)
