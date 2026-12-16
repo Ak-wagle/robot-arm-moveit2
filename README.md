@@ -913,3 +913,15 @@ With both motions successful, RViz shows the arm moving from its current positio
 > The exercise checks the result of each `plan()` call. As written, it attempts the `home` motion even if the first plan or execution fails.
 
 [MoveIt Move Group C++ Interface tutorial](https://moveit.picknik.ai/main/doc/examples/move_group_interface/move_group_interface_tutorial.html)
+
+### Try different goal types in `test_moveit`
+
+The `test_moveit` node in `my_robot_commander_cpp/src/test_moveit.cpp` includes examples of three ways to specify a goal for the `arm` planning group.
+
+| Goal type | MoveIt C++ method | What you specify |
+| --- | --- | --- |
+| **Named Goal** | `setNamedTarget()` | A saved joint configuration by name, such as `pose_1` or `home`. |
+| **Joint Goal** | `setJointValueTarget()` | The target value of each arm joint. For revolute joints, use radians. When passing a vector, follow the planning group's joint order. |
+| **Pose Goal** | `setPoseTarget()` | The desired position and orientation of the end effector in a reference frame. MoveIt searches for a joint configuration that reaches that pose. |
+
+Try one goal type at a time. Start from the current robot state, set the target, call `plan()`, and execute the trajectory if planning succeeds. Observe the result in RViz and compare what each goal type lets you specify.
