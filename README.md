@@ -925,3 +925,16 @@ The `test_moveit` node in `my_robot_commander_cpp/src/test_moveit.cpp` includes 
 | **Pose Goal** | `setPoseTarget()` | The desired position and orientation of the end effector in a reference frame. MoveIt searches for a joint configuration that reaches that pose. |
 
 Try one goal type at a time. Start from the current robot state, set the target, call `plan()`, and execute the trajectory if planning succeeds. Observe the result in RViz and compare what each goal type lets you specify.
+
+### Try a Cartesian path
+
+Use `computeCartesianPath()` in `test_moveit` to move the end effector along a straight line from its current pose to a nearby waypoint. This is useful for short, controlled motions, such as approaching an object or lifting it a few centimetres.
+
+Start with a small change along one axis and keep the end-effector orientation fixed. Check the fraction of the path that MoveIt computed and execute only if it reached the full requested distance. A Cartesian path can stop partway if an intermediate pose is unreachable or would cause a collision.
+
+#### Visualize the Cartesian path in RViz
+
+1. In **Displays → RobotModel → Links**, uncheck **All Links Enabled**.
+2. Expand **tool_link** under **Links** and check **Show Trail**.
+3. In **Displays → MotionPlanning → Planning Request**, uncheck **Query Goal State** and **Query Start State** to hide the goal and start previews.
+4. Run the Cartesian motion in `test_moveit`. As the arm moves toward the goal, the `tool_link` trail traces the end effector's motion. For a single straight-line move, check that the trail follows the expected line.
