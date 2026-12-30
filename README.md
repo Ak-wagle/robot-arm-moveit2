@@ -938,3 +938,118 @@ Start with a small change along one axis and keep the end-effector orientation f
 2. Expand **tool_link** under **Links** and check **Show Trail**.
 3. In **Displays → MotionPlanning → Planning Request**, uncheck **Query Goal State** and **Query Start State** to hide the goal and start previews.
 4. Run the Cartesian motion in `test_moveit`. As the arm moves toward the goal, the `tool_link` trail traces the end effector's motion. For a single straight-line move, check that the trail follows the expected line.
+
+### Control the arm and gripper through ROS 2 topics
+
+Create `my_robot_commander_cpp/src/commander_template.cpp` and build it as the `commander` executable. This node accepts commands from the terminal or other ROS 2 nodes and uses the MoveIt 2 C++ API to plan and execute motions for the `arm` and `gripper` planning groups.
+
+The commander keeps the motion logic in reusable methods for named, joint and pose targets, as well as opening and closing the gripper. Each subscription callback reads its message and calls the corresponding method.
+
+| Topic | Message type | What the callback does |
+| --- | --- | --- |
+| `/open_gripper` | `example_interfaces/msg/Bool` | Opens the gripper for `true` and closes it for `false`. |
+| `/joint_command` | `example_interfaces/msg/Float64MultiArray` | Sends the received joint values to the arm's joint-target method. |
+| `/pose_command` | `my_robot_interfaces/msg/PoseCommand` | Sends the position, orientation and Cartesian path flag to the arm's pose-target method. |
+
+#### Add the commander executable
+
+In `my_robot_commander_cpp/CMakeLists.txt`, register `src/commander_template.cpp` as the `commander` executable and install it under `lib/${PROJECT_NAME}`. Add `example_interfaces` and `my_robot_interfaces` to the commander's target dependencies alongside `rclcpp` and `moveit_ros_planning_interface`. Declare both new dependencies in `my_robot_commander_cpp/package.xml` as well.
+
+#### Create the custom pose command interface
+
+The joint command uses `Float64MultiArray` from `example_interfaces`. The pose command uses a custom message so that position, orientation and the Cartesian path flag each have a named field.
+
+Create the `ament_cmake` package `my_robot_interfaces` under `~/ros2_ws/src`. Add the message definition at `my_robot_interfaces/msg/PoseCommand.msg`.
+
+```text
+float64 x
+float64 y
+float64 z
+float64 roll
+float64 pitch
+float64 yaw
+bool cartesian_path
+```
+
+In the interface package's `CMakeLists.txt`, find `rosidl_default_generators` and register `msg/PoseCommand.msg` with `rosidl_generate_interfaces()`. In `package.xml`, declare the `rosidl_default_generators` build tool dependency, the `rosidl_default_runtime` execution dependency and membership in `rosidl_interface_packages`.
+
+In `commander_template.cpp`, include the generated header and define an alias for the message type.
+
+```cpp
+#include "my_robot_interfaces/msg/pose_command.hpp"
+
+using PoseCmd = my_robot_interfaces::msg::PoseCommand;
+```
+
+Create a subscription to `/pose_command`. In its callback, pass `x`, `y`, `z`, `roll`, `pitch`, `yaw` and `cartesian_path` to the pose-target method. Positions are in metres in the commander's pose reference frame, and roll, pitch and yaw are in radians.
+
+#### Build and run the commander
+
+In the first terminal, build both packages from the workspace root and start the robot bringup.
+
+```bash
+cd ~/ros2_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install --packages-up-to my_robot_commander_cpp
+source install/setup.bash
+ros2 launch my_robot_bringup robot.launch.xml
+```
+
+In the second terminal, source the workspace and start the commander.
+
+```bash
+source ~/ros2_ws/install/setup.bash
+ros2 run my_robot_commander_cpp commander
+```
+
+The commander can also be started from the bringup launch file. If the launch file already starts it, skip the second terminal.
+
+#### Test the gripper
+
+In a third terminal, source the workspace. Publish each command once and wait for the motion to finish before sending the next one.
+
+```bash
+source ~/ros2_ws/install/setup.bash
+
+# Open the gripper
+ros2 topic pub --once /open_gripper example_interfaces/msg/Bool "{data: true}"
+
+# Close the gripper
+ros2 topic pub --once /open_gripper example_interfaces/msg/Bool "{data: false}"
+```
+
+#### Test a joint command
+
+Publish six joint positions in radians, in the order expected by the `arm` planning group. The values below are an example for the RViz mock-hardware setup. Use values within your configured joint limits.
+
+```bash
+ros2 topic pub --once /joint_command example_interfaces/msg/Float64MultiArray \
+  "{data: [0.2, -0.3, 0.4, 0.0, 0.2, 0.0]}"
+```
+
+Watch the arm in RViz to verify that it reaches the requested joint configuration when planning and execution succeed.
+
+#### Test a pose command and a Cartesian move
+
+Source the workspace in the publishing terminal so ROS 2 can find the custom message type. Check its fields before publishing.
+
+```bash
+source ~/ros2_ws/install/setup.bash
+ros2 interface show my_robot_interfaces/msg/PoseCommand
+```
+
+Send a pose goal with Cartesian mode disabled.
+
+```bash
+ros2 topic pub --once /pose_command my_robot_interfaces/msg/PoseCommand \
+  "{x: 0.7, y: 0.3, z: 0.4, roll: 3.14, pitch: 0.0, yaw: 0.0, cartesian_path: false}"
+```
+
+Once the end effector reaches that pose, change only `y` from `0.30` to `0.32` and enable Cartesian mode. This requests a short straight-line move along the Y-axis while keeping the tool orientation fixed.
+
+```bash
+ros2 topic pub --once /pose_command my_robot_interfaces/msg/PoseCommand \
+  "{x: 0.7, y: 0.32, z: 0.4, roll: 3.14, pitch: 0.0, yaw: 0.0, cartesian_path: true}"
+```
+
+Use the `tool_link` trail in RViz to see whether the end effector followed the expected straight line.
