@@ -18,6 +18,9 @@
     <node pkg="controller_manager" exec="spawner" args="gripper_controller" />
 
     <include file="$(find-pkg-share my_robot_moveit_config)/launch/move_group.launch.py" />
+
+    <!-- The commander can be added to launch once it is completely developed -->
+    <!-- <node pkg="my_robot_commander_cpp" exec="commander" /> -->
     
     <node pkg="rviz2" exec="rviz2" output="screen" 
           args="-d $(var rviz_config_path)" />
