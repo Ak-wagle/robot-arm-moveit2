@@ -1,9 +1,11 @@
 #include <rclcpp/rclcpp.hpp>
 #include <moveit/move_group_interface/move_group_interface.hpp>
 #include <example_interfaces/msg/bool.hpp>
+#include <example_interfaces/msg/float64_multi_array.hpp>
 
 using MoveGroupInterface = moveit::planning_interface::MoveGroupInterface;
 using Bool = example_interfaces::msg::Bool;
+using FloatArray = example_interfaces::msg::Float64MultiArray;
 using namespace std::placeholders;
 
 class Commander
@@ -16,8 +18,12 @@ public:
         arm_->setMaxVelocityScalingFactor(1.0);
         arm_->setMaxAccelerationScalingFactor(1.0);
         gripper_ = std::make_shared<MoveGroupInterface>(node_, "gripper");
+
         open_gripper_sub_ = node_->create_subscription<Bool>(
-            "open_gripper", 10, std::bind(&Commander::OpenGripperCallback, this, _1));
+            "open_gripper", 10, std::bind(&Commander::openGripperCallback, this, _1));
+
+        joint_cmd_sub_ = node_->create_subscription<FloatArray>(
+            "joint_command", 10, std::bind(&Commander::jointCmdCallback, this, _1));
     }
 
     void goToNamedTarget(const std::string &name)
@@ -96,7 +102,7 @@ private:
         }
     }
 
-    void OpenGripperCallback(const Bool &msg)
+    void openGripperCallback(const Bool &msg)
     {
         if (msg.data) {
             openGripper();
@@ -106,11 +112,21 @@ private:
         }
     }
 
+    void jointCmdCallback(const FloatArray &msg)
+    {
+        auto joints = msg.data;
+
+        if (joints.size() == 6) {
+            goToJointTarget(joints);
+        }
+    }
+
     std::shared_ptr<rclcpp::Node> node_;
     std::shared_ptr<MoveGroupInterface> arm_;
     std::shared_ptr<MoveGroupInterface> gripper_;
 
     rclcpp::Subscription<Bool>::SharedPtr open_gripper_sub_;
+    rclcpp::Subscription<FloatArray>::SharedPtr joint_cmd_sub_;
 };
 
 int main(int argc, char **argv)
